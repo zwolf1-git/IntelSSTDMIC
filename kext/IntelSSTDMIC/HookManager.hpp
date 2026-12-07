@@ -22,10 +22,22 @@ public:
         uint64_t kextAddr {0}, solveAddr {0};
         // bit0 init, bit1 performStart, bit2 performStop, bit3 stopHardware, bit4 format
         uint32_t routeEngine {0};
+        // --- kernel-collection / SimpleHDA fallback diagnostics ---
+        uint32_t kmodFound {0}, kmodSize {0};      // found AppleHDA in kmod list?
+        uint64_t kmodAddr {0};                     // real AppleHDA TEXT base from kmod_info_t
+        uint32_t machoSolveOk {0}, machoSolveError {0}; // Mach-O symbol table lookup result
+        uint64_t machoConvertAddr {0};             // resolved convertInputSamples via Mach-O
+        uint32_t fallbackOk {0};                   // direct-address hook succeeded
     };
 
     static bool install(KernelPatcher &patcher, size_t kextId,
                         mach_vm_address_t address, size_t size);
+
+    // Fallback for kernel-collection / SimpleHDA boots where the onKextLoad callback's
+    // address/size range is not a valid symbol search range: locate the real AppleHDA
+    // kmod, resolve symbols from its in-memory Mach-O symbol table, and route by address.
+    static bool installByAddress(KernelPatcher &patcher,
+                                 mach_vm_address_t base, size_t size);
 
     static void setManager(DspAudioEngineManager *m);
     static DspAudioEngineManager *manager() { return currentManager; }

@@ -45,6 +45,9 @@ public:
         uint32_t warmCleanupMask {0};
         uint32_t sliderGain {0};
         uint32_t layoutId {0};
+        const char *unclaimedEngine {""};
+        const char *unclaimedUid {""};
+        uint32_t inputEngines {0};
         DspHookStats hooks {};
         uint32_t eventsPosted {0};
         uint32_t eventsCompleted {0};

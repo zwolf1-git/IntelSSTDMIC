@@ -235,6 +235,9 @@ DspAudioEngineManager::Status DspAudioEngineManager::status() const {
         s.sliderGain = result.engine->sliderGainQ16();
         s.layoutId = result.engine->layout().id;
         s.hooks = result.engine->hookStats();
+        s.unclaimedEngine = result.engine->lastUnclaimedEngine();
+        s.unclaimedUid = result.engine->lastUnclaimedUid();
+        s.inputEngines = result.engine->inputEngineCount();
     } else {
         s.lastError = result.error;
     }

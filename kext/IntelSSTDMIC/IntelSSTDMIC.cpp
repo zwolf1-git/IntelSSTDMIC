@@ -423,6 +423,10 @@ void IntelSSTDMIC::publish() {
     setProperty("HookFillOk", st.hooks.fillOk, 32);
     setProperty("HookFillFail", st.hooks.fillFail, 32);
     setProperty("FillFailMask", st.hooks.failMask, 32);
+    setProperty("HookSoleClaim", st.hooks.sole, 32);
+    setProperty("UnclaimedEngineDesc", st.unclaimedEngine ? st.unclaimedEngine : "");
+    setProperty("UnclaimedEngineUid", st.unclaimedUid ? st.unclaimedUid : "");
+    setProperty("InputEngineCount", st.inputEngines, 32);
     setProperty("EventPosted", st.eventsPosted, 32);
     setProperty("EventCompleted", st.eventsCompleted, 32);
     setProperty("EventDropped", st.eventsDropped, 32);
@@ -444,6 +448,13 @@ void IntelSSTDMIC::publish() {
     setProperty("HookSolveOk", HookManager::status().solveOk, 32);
     setProperty("HookSolveError", HookManager::status().solveError, 32);
     setProperty("HookSolveAddr", HookManager::status().solveAddr, 64);
+    // kernel-collection / SimpleHDA fallback diagnostics
+    setProperty("HookKmodFound", HookManager::status().kmodFound, 32);
+    setProperty("HookKmodAddr", HookManager::status().kmodAddr, 64);
+    setProperty("HookKmodSize", HookManager::status().kmodSize, 32);
+    setProperty("HookMachoSolveOk", HookManager::status().machoSolveOk, 32);
+    setProperty("HookMachoConvertAddr", HookManager::status().machoConvertAddr, 64);
+    setProperty("HookFallbackOk", HookManager::status().fallbackOk, 32);
 
     if (logRing) if (auto copy = OSArray::withArray(logRing)) { setProperty("Log", copy); copy->release(); }
     if (logLock) IOLockUnlock(logLock);

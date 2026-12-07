@@ -48,6 +48,7 @@ struct DspHookStats {
     uint32_t fillOk {0};
     uint32_t fillFail {0};
     uint32_t failMask {0};
+    uint32_t sole {0};
 };
 
 class IDspAudioEngine {
@@ -66,6 +67,13 @@ public:
 
     // True when `self` is this controller's internal microphone engine.
     virtual bool ownsEngine(IOService *self) const = 0;
+
+    // Diagnostics for engines seen by the hook but not claimed: AppleHDA's engine description
+    // and global unique id of the most recently rejected input engine (empty when none).
+    virtual const char *lastUnclaimedEngine() const { return ""; }
+    virtual const char *lastUnclaimedUid() const { return ""; }
+    // Number of non-SPDIF AppleHDAEngineInput services seen at the last unclaimed-engine note.
+    virtual uint32_t inputEngineCount() const { return 0; }
 
     virtual bool isAlive() const = 0;
     virtual bool streaming() const = 0;

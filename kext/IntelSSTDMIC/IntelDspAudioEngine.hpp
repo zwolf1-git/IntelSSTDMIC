@@ -39,6 +39,9 @@ public:
     uint32_t warmCleanups() const override { return warmCleanupCount; }
     uint32_t warmCleanupMask() const override { return warmCleanupMaskValue; }
     uint32_t sliderGainQ16() const override { return sliderQ16; }
+    const char *lastUnclaimedEngine() const override { return unclaimedDesc; }
+    const char *lastUnclaimedUid() const override { return unclaimedUid; }
+    uint32_t inputEngineCount() const override { return hookInputEngines; }
     DspHookStats hookStats() const override;
     bool tryFillInput(IOService *self, const void *sampleBuf, void *destBuf,
                       UInt32 firstFrame, UInt32 numFrames,
@@ -67,6 +70,10 @@ protected:
     bool isInternalMicEngine(IOService *self) const;
     bool hasImicEngine() const;
     bool offersInternalMicSource(IOService *self) const;
+    bool isSoleInputEngine(IOService *self) const;
+    bool isOnlyRunningInputEngine(IOService *self) const;
+    bool scanInputEngines(uint32_t &count, IOService *&only) const;
+    void noteUnclaimedEngine(IOService *self);
     bool noteEngine(IOService *self);
     void releaseEngineCache();
     bool findDescriptorByTag(uint32_t tag, uint32_t &descriptorIndex,
@@ -177,6 +184,10 @@ protected:
     uint64_t dspQ {0}, dspTime {0};
     uint64_t fillCount {0}, frameCount {0};
     volatile uint32_t hookCalls {0}, hookStreamOurs {0}, hookEngineOurs {0};
+    mutable uint32_t hookSole {0};
+    mutable uint32_t hookInputEngines {0};
+    char unclaimedDesc[80] {};
+    char unclaimedUid[96] {};
     volatile uint32_t hookActive {0}, hookInactive {0}, hookFillOk {0}, hookFillFail {0};
     volatile uint32_t fillFailMask {0};
     uint32_t loggedFailMask {0};

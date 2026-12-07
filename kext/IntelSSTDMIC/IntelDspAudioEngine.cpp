@@ -170,10 +170,89 @@ bool IntelDspAudioEngine::hasImicEngine() const {
 bool IntelDspAudioEngine::isInternalMicEngine(IOService *self) const {
     if (!self) return false;
     OSString *desc = OSDynamicCast(OSString, self->getProperty("IOAudioEngineDescription"));
-    if (!desc) return false;
-    if (desc->isEqualTo("DevShortNameIMic")) return true;
-    if (desc->isEqualTo("DevShortNameIn")) return !hasImicEngine() && offersInternalMicSource(self);
+    if (desc) {
+        if (desc->isEqualTo("DevShortNameIMic")) return true;
+        if (desc->isEqualTo("DevShortNameIn")) return !hasImicEngine() && offersInternalMicSource(self);
+    }
+    // Some codec layouts (e.g. X1C Gen10, ALC287 + AppleALC layout 13/21) create input engines
+    // that are neither "DevShortNameIMic" nor offer an "InternalMic" selector. Claim an engine
+    // when no IMic-named engine exists and it is either the only non-SPDIF input engine or the
+    // only one currently running (the one the user is actually recording through).
+    if (!hasImicEngine() && (isSoleInputEngine(self) || isOnlyRunningInputEngine(self))) {
+        hookSole++;
+        return true;
+    }
     return false;
+}
+
+// True when `self` is the only registered AppleHDAEngineInput, ignoring S/PDIF input engines.
+bool IntelDspAudioEngine::isSoleInputEngine(IOService *self) const {
+    if (!self) return false;
+    uint32_t count = 0;
+    IOService *only = nullptr;
+    if (!scanInputEngines(count, only)) return false;
+    return count == 1 && only == self;
+}
+
+// True when `self` is the only non-SPDIF input engine currently running (IOAudioEngineState != 0).
+bool IntelDspAudioEngine::isOnlyRunningInputEngine(IOService *self) const {
+    if (!self) return false;
+    OSDictionary *match = IOService::serviceMatching("AppleHDAEngineInput");
+    if (!match) return false;
+    OSIterator *it = IOService::getMatchingServices(match);
+    match->release();
+    if (!it) return false;
+    IOService *running = nullptr;
+    uint32_t count = 0;
+    while (IOService *svc = OSDynamicCast(IOService, it->getNextObject())) {
+        OSString *d = OSDynamicCast(OSString, svc->getProperty("IOAudioEngineDescription"));
+        if (d && d->isEqualTo("DevShortNameSPDIFIn")) continue;
+        OSNumber *st = OSDynamicCast(OSNumber, svc->getProperty("IOAudioEngineState"));
+        if (!st || st->unsigned32BitValue() == 0) continue;
+        if (++count > 1) break;
+        running = svc;
+    }
+    it->release();
+    return count == 1 && running == self;
+}
+
+// Shared scan: counts non-SPDIF AppleHDAEngineInput services, returns the last one via `only`.
+// Returns false when the service iteration itself could not be set up.
+bool IntelDspAudioEngine::scanInputEngines(uint32_t &count, IOService *&only) const {
+    count = 0;
+    only = nullptr;
+    OSDictionary *match = IOService::serviceMatching("AppleHDAEngineInput");
+    if (!match) return false;
+    OSIterator *it = IOService::getMatchingServices(match);
+    match->release();
+    if (!it) return false;
+    while (IOService *svc = OSDynamicCast(IOService, it->getNextObject())) {
+        OSString *d = OSDynamicCast(OSString, svc->getProperty("IOAudioEngineDescription"));
+        if (d && d->isEqualTo("DevShortNameSPDIFIn")) continue;
+        if (++count > 1) break;
+        only = svc;
+    }
+    it->release();
+    return true;
+}
+
+// Record why an input engine seen by the hook was not claimed, for ioreg diagnostics.
+void IntelDspAudioEngine::noteUnclaimedEngine(IOService *self) {
+    if (!self) return;
+    uint32_t count = 0;
+    IOService *only = nullptr;
+    if (scanInputEngines(count, only)) hookInputEngines = count;
+    OSString *d = OSDynamicCast(OSString, self->getProperty("IOAudioEngineDescription"));
+    OSString *u = OSDynamicCast(OSString, self->getProperty("IOAudioEngineGlobalUniqueID"));
+    const char *ds = d ? d->getCStringNoCopy() : "?";
+    const char *us = u ? u->getCStringNoCopy() : "?";
+    if (strncmp(unclaimedDesc, ds, sizeof(unclaimedDesc) - 1) == 0 &&
+        strncmp(unclaimedUid, us, sizeof(unclaimedUid) - 1) == 0) return;
+    strncpy(unclaimedDesc, ds, sizeof(unclaimedDesc) - 1);
+    unclaimedDesc[sizeof(unclaimedDesc) - 1] = '\0';
+    strncpy(unclaimedUid, us, sizeof(unclaimedUid) - 1);
+    unclaimedUid[sizeof(unclaimedUid) - 1] = '\0';
+    log("unclaimed input engine: desc=%s uid=%s engines=%u", unclaimedDesc, unclaimedUid, hookInputEngines);
 }
 
 // True when this engine's input selector actually offers the "InternalMic" data source. AppleHDA
@@ -474,6 +553,7 @@ DspHookStats IntelDspAudioEngine::hookStats() const {
     s.activeCalls = hookActive; s.inactive = hookInactive;
     s.fillOk = hookFillOk; s.fillFail = hookFillFail;
     s.failMask = fillFailMask;
+    s.sole = hookSole;
     return s;
 }
 
@@ -572,6 +652,7 @@ bool IntelDspAudioEngine::tryFillInput(IOService *self, const void *, void *dest
     if (streamOurs) hookStreamOurs++;
     if (engineOurs) hookEngineOurs++;
     bool ours = streamOurs || engineOurs;
+    if (!ours && self) noteUnclaimedEngine(self);
 
     // Recording is started only by the performAudioEngineStart hook; this data path never
     // triggers session setup. If it is not active yet, keep the native buffer silent below.
@@ -612,6 +693,13 @@ bool IntelDspAudioEngine::tryFillInput(IOService *self, const void *, void *dest
             uint32_t dstFrame = toFloat ? 4 : (engineBits == 16 ? 2 : 4);
             bzero(destBuf, (size_t)numFrames * ch * dstFrame);
             handled = true;
+
+            // Self-heal: the performAudioEngineStart hook may never deliver a Start event for an
+            // engine claimed only in the data path (or its event raced ahead of the claim). Ask
+            // for one, rate-limited to about one per 64 data-path calls; the actual session setup
+            // still runs on the work loop through the event queue, never on this thread.
+            if (events && ((hookCalls & 0x3F) == 1))
+                events->postDeviceEvent(DspDeviceEvent::Start, self);
         }
     }
     __sync_sub_and_fetch(&inFlight, 1);

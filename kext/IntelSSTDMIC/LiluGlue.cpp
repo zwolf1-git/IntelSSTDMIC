@@ -25,12 +25,18 @@ static const char *appleHDAPaths[] {
     "/System/Library/Extensions/AppleHDA.kext/Contents/MacOS/AppleHDA"
 };
 
+// sys flags: Loaded, Reloadable, Disabled, FSOnly, FSFallback, Reserved.
+// FSFallback lets Lilu read the on-disk AppleHDA Mach-O when kextcache/kinfo symbol
+// lookup fails (the usual case on kernel-collection boots).
 static KernelPatcher::KextInfo appleHDAInfo {
-    "com.apple.driver.AppleHDA", appleHDAPaths, arrsize(appleHDAPaths), {true}, {}, KernelPatcher::KextInfo::Unloaded
+    "com.apple.driver.AppleHDA", appleHDAPaths, arrsize(appleHDAPaths),
+    {true, false, false, false, true}, {}, KernelPatcher::KextInfo::Unloaded
 };
 
 static void appleHDALoaded(void *, KernelPatcher &patcher, size_t id, mach_vm_address_t address, size_t size) {
     HookManager::status().kextCb++;
+    IOLog("IntelSSTDMIC: onKextLoad id=%lu addr=0x%llx size=0x%lx\n",
+          id, (uint64_t)address, size);
     HookManager::install(patcher, id, address, size);
 }
 
